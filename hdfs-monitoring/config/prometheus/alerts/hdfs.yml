@@ -1,0 +1,135 @@
+# HDFS alert + recording rules.
+# Metric names come from config/jmx/hdfs-jmx.yml.
+# Thresholds marked TODO(sign-off) are starting points, not gospel:
+# tune them against your cluster size and replication factor.
+# max() is used for NameNode gauges so an HA pair (active + standby)
+# does not double-count; the active NameNode reports the real values.
+
+groups:
+  - name: hdfs-recording
+    rules:
+      - record: hdfs:capacity_used_ratio
+        expr: |
+          max(hdfs_namenode_capacity_used_bytes)
+          / clamp_min(max(hdfs_namenode_capacity_total_bytes), 1)
+
+  - name: hdfs-availability
+    rules:
+      - alert: HDFSNameNodeDown
+        expr: up{job="hdfs-namenode"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "NameNode exporter unreachable on {{ $labels.instance }}"
+          description: "Prometheus cannot scrape the JMX exporter on {{ $labels.instance }} for 2m. The NameNode may be down, or only the exporter/agent failed — check both."
+
+      - alert: HDFSDataNodeDown
+        expr: up{job="hdfs-datanode"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "DataNode exporter unreachable on {{ $labels.instance }}"
+          description: "Prometheus cannot scrape the JMX exporter on {{ $labels.instance }} for 5m. Blocks on this node will start re-replicating if it is really gone."
+
+      - alert: HDFSNoLiveDataNodes
+        expr: max(hdfs_namenode_live_datanodes) == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "HDFS reports zero live DataNodes"
+          description: "The NameNode sees no live DataNodes. HDFS reads/writes will fail."
+
+      - alert: HDFSDeadDataNodes
+        expr: max(hdfs_namenode_dead_datanodes) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} DataNode(s) reported dead by the NameNode"
+          description: "Dead DataNodes have been reported for 10m. Check for host/disk failures and watch under-replicated blocks."
+
+  - name: hdfs-data-integrity
+    rules:
+      - alert: HDFSMissingBlocks
+        expr: max(hdfs_namenode_missing_blocks) > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $value }} missing HDFS block(s)"
+          description: "Missing blocks mean data loss unless the replicas return. Investigate immediately (hdfs fsck / -list-corruptfileblocks)."
+
+      - alert: HDFSCorruptBlocks
+        expr: max(hdfs_namenode_corrupt_blocks) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} corrupt HDFS block(s)"
+          description: "Corrupt blocks are present. Usually self-healing via re-replication; escalate if the count grows or missing blocks appear."
+
+      - alert: HDFSUnderReplicatedBlocks
+        # TODO(sign-off): 100 blocks / 30m suits a small cluster.
+        # For large clusters prefer a ratio, e.g.
+        # max(hdfs_namenode_under_replicated_blocks) / clamp_min(max(hdfs_namenode_blocks_total), 1) > 0.05
+        expr: max(hdfs_namenode_under_replicated_blocks) > 100
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} under-replicated HDFS blocks for 30m"
+          description: "Re-replication is not keeping up. Check DataNode capacity, network, and dfs.namenode.replication.work.multiplier.per.iteration."
+
+      - alert: HDFSDataNodeFailedVolumes
+        expr: hdfs_datanode_failed_volumes > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Failed volume(s) on DataNode {{ $labels.instance }}"
+          description: "{{ $value }} volume(s) failed on {{ $labels.instance }}. Replace the disk before more volumes go."
+
+  - name: hdfs-capacity
+    rules:
+      - alert: HDFSCapacityHigh
+        expr: hdfs:capacity_used_ratio > 0.85
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "HDFS capacity {{ $value | humanizePercentage }} used"
+          description: "HDFS is over 85% full. Plan cleanup or expansion; writes get painful well before 100%."
+
+      - alert: HDFSCapacityCritical
+        expr: hdfs:capacity_used_ratio > 0.92
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "HDFS capacity {{ $value | humanizePercentage }} used"
+          description: "HDFS is over 92% full. Free space or add DataNodes now."
+
+  - name: hdfs-performance
+    rules:
+      - alert: HDFSNameNodeRpcQueueHigh
+        # TODO(sign-off): compare with dfs.namenode.handler.count.
+        expr: max(hdfs_rpc_call_queue_length{job="hdfs-namenode"}) > 100
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "NameNode RPC call queue is {{ $value }}"
+          description: "Clients are queueing on the NameNode. Check handler count, GC pauses, and hot clients."
+
+      - alert: HDFSJvmHeapHigh
+        expr: |
+          hdfs_jvm_heap_used_mb / clamp_min(hdfs_jvm_heap_max_mb, 1) > 0.90
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "JVM heap over 90% on {{ $labels.instance }} ({{ $labels.role }})"
+          description: "Sustained heap pressure risks long GC pauses / OOM. For the NameNode, check file/block counts before just raising -Xmx."

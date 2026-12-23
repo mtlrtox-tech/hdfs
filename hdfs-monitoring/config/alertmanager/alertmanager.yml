@@ -1,0 +1,54 @@
+# Alertmanager routing.
+#
+# TODO(sign-off): alerts currently land in Alertmanager's UI only —
+# nothing pages anyone yet. Pick a receiver (Slack / email / PagerDuty /
+# webhook), uncomment its block below, and supply secrets via files or
+# your secret manager, never as literals committed to git.
+
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: default
+  group_by: ["alertname", "severity"]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers:
+        - severity="critical"
+      receiver: critical
+      repeat_interval: 1h
+
+# If the NameNode is down, the follow-on capacity/integrity alerts are
+# noise; inhibit warnings while a critical alert with the same name
+# family is firing. Tune to taste.
+inhibit_rules:
+  # NameNode unreachable: downstream HDFS warnings are probably noise.
+  - source_matchers:
+      - alertname="HDFSNameNodeDown"
+    target_matchers:
+      - severity="warning"
+      - alertname=~"HDFS.*"
+  # Missing blocks already page; corrupt/under-replicated are context.
+  - source_matchers:
+      - alertname="HDFSMissingBlocks"
+    target_matchers:
+      - alertname=~"HDFSCorruptBlocks|HDFSUnderReplicatedBlocks"
+
+receivers:
+  - name: default
+    # Example Slack receiver (uncomment + set the webhook file):
+    # slack_configs:
+    #   - api_url_file: /etc/alertmanager/slack_webhook_url
+    #     channel: "#hdfs-alerts"
+    #     send_resolved: true
+    #     title: '{{ .CommonLabels.alertname }}'
+    #     text: '{{ range .Alerts }}{{ .Annotations.summary }}{{ "\n" }}{{ end }}'
+
+  - name: critical
+    # Example PagerDuty receiver (uncomment + set the key file):
+    # pagerduty_configs:
+    #   - routing_key_file: /etc/alertmanager/pagerduty_routing_key
+    #     send_resolved: true
+    #     severity: critical

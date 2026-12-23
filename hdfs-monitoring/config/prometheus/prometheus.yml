@@ -1,0 +1,45 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    cluster: hdfs-prod # TODO(sign-off): rename to your cluster name
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+rule_files:
+  - /etc/prometheus/alerts/*.yml
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: alertmanager
+    static_configs:
+      - targets: ["alertmanager:9093"]
+
+  # HDFS daemons, via the JMX Prometheus javaagent on port 9101.
+  # Edit the target files to list your real hosts; Prometheus picks up
+  # file_sd changes automatically, no restart needed.
+  - job_name: hdfs-namenode
+    metrics_path: /metrics
+    file_sd_configs:
+      - files: ["/etc/prometheus/targets/namenode.json"]
+        refresh_interval: 30s
+
+  - job_name: hdfs-datanode
+    metrics_path: /metrics
+    file_sd_configs:
+      - files: ["/etc/prometheus/targets/datanode.json"]
+        refresh_interval: 30s
+
+  # Optional: only scraped when node-exporter is running
+  # (docker compose --profile host up -d). Remove if unused.
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter:9100"]
+        labels:
+          role: monitoring-host

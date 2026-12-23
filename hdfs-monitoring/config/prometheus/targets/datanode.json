@@ -1,0 +1,1 @@
+[{"labels":{"role":"datanode"},"targets":["datanode1.example.com:9101","datanode2.example.com:9101","datanode3.example.com:9101"]}]

@@ -1,0 +1,122 @@
+# JMX Prometheus javaagent config for HDFS daemons.
+#
+# Install (per NameNode/DataNode host):
+#   1. Download jmx_prometheus_javaagent-<version>.jar from Maven Central
+#      (io.prometheus.jmx:jmx_prometheus_javaagent) and verify its checksum.
+#   2. Copy this file next to it, e.g. /opt/jmx/hdfs-jmx.yml
+#   3. Add to the daemon's opts in hadoop-env.sh, e.g.:
+#        export HDFS_NAMENODE_OPTS="$HDFS_NAMENODE_OPTS -javaagent:/opt/jmx/jmx_prometheus_javaagent.jar=9101:/opt/jmx/hdfs-jmx.yml"
+#        export HDFS_DATANODE_OPTS="$HDFS_DATANODE_OPTS -javaagent:/opt/jmx/jmx_prometheus_javaagent.jar=9101:/opt/jmx/hdfs-jmx.yml"
+#   4. Restart the daemon, then check: curl localhost:9101/metrics
+#
+# Only the MBeans the alerts/dashboard use are exported, to keep
+# cardinality (and scrape size) under control. Add rules as needed.
+# Note: string attributes (e.g. NameNodeInfo LiveNodes JSON) are not
+# exported by the agent; the numeric FSNamesystemState counts below
+# cover the same ground.
+
+lowercaseOutputName: true
+lowercaseOutputLabelNames: true
+
+rules:
+  # --- NameNode: FSNamesystem ---
+  - pattern: 'Hadoop<service=NameNode, name=FSNamesystem><>CapacityTotal'
+    name: hdfs_namenode_capacity_total_bytes
+    type: GAUGE
+  - pattern: 'Hadoop<service=NameNode, name=FSNamesystem><>CapacityUsed'
+    name: hdfs_namenode_capacity_used_bytes
+    type: GAUGE
+  - pattern: 'Hadoop<service=NameNode, name=FSNamesystem><>CapacityRemaining'
+    name: hdfs_namenode_capacity_remaining_bytes
+    type: GAUGE
+  - pattern: 'Hadoop<service=NameNode, name=FSNamesystem><>BlocksTotal'
+    name: hdfs_namenode_blocks_total
+    type: GAUGE
+  - pattern: 'Hadoop<service=NameNode, name=FSNamesystem><>FilesTotal'
+    name: hdfs_namenode_files_total
+    type: GAUGE
+  - pattern: 'Hadoop<service=NameNode, name=FSNamesystem><>MissingBlocks'
+    name: hdfs_namenode_missing_blocks
+    type: GAUGE
+  - pattern: 'Hadoop<service=NameNode, name=FSNamesystem><>CorruptBlocks'
+    name: hdfs_namenode_corrupt_blocks
+    type: GAUGE
+  - pattern: 'Hadoop<service=NameNode, name=FSNamesystem><>UnderReplicatedBlocks'
+    name: hdfs_namenode_under_replicated_blocks
+    type: GAUGE
+  - pattern: 'Hadoop<service=NameNode, name=FSNamesystem><>PendingReplicationBlocks'
+    name: hdfs_namenode_pending_replication_blocks
+    type: GAUGE
+  - pattern: 'Hadoop<service=NameNode, name=FSNamesystem><>TotalLoad'
+    name: hdfs_namenode_total_load
+    type: GAUGE
+
+  # --- NameNode: FSNamesystemState ---
+  - pattern: 'Hadoop<service=NameNode, name=FSNamesystemState><>NumLiveDataNodes'
+    name: hdfs_namenode_live_datanodes
+    type: GAUGE
+  - pattern: 'Hadoop<service=NameNode, name=FSNamesystemState><>NumDeadDataNodes'
+    name: hdfs_namenode_dead_datanodes
+    type: GAUGE
+  - pattern: 'Hadoop<service=NameNode, name=FSNamesystemState><>NumStaleDataNodes'
+    name: hdfs_namenode_stale_datanodes
+    type: GAUGE
+  - pattern: 'Hadoop<service=NameNode, name=FSNamesystemState><>NumDecommissioningDataNodes'
+    name: hdfs_namenode_decommissioning_datanodes
+    type: GAUGE
+
+  # --- RPC (NameNode and DataNode; distinguished by the job/role label) ---
+  - pattern: 'Hadoop<service=(NameNode|DataNode), name=RpcActivityForPort\d+><>CallQueueLength'
+    name: hdfs_rpc_call_queue_length
+    labels:
+      daemon: "$1"
+    type: GAUGE
+  - pattern: 'Hadoop<service=(NameNode|DataNode), name=RpcActivityForPort\d+><>RpcQueueTimeAvgTime'
+    name: hdfs_rpc_queue_time_avg_ms
+    labels:
+      daemon: "$1"
+    type: GAUGE
+  - pattern: 'Hadoop<service=(NameNode|DataNode), name=RpcActivityForPort\d+><>RpcProcessingTimeAvgTime'
+    name: hdfs_rpc_processing_time_avg_ms
+    labels:
+      daemon: "$1"
+    type: GAUGE
+
+  # --- DataNode: dataset state (MBean name carries a UUID suffix) ---
+  - pattern: 'Hadoop<service=DataNode, name=FSDatasetState-[^>]+><>Capacity'
+    name: hdfs_datanode_capacity_bytes
+    type: GAUGE
+  - pattern: 'Hadoop<service=DataNode, name=FSDatasetState-[^>]+><>DfsUsed'
+    name: hdfs_datanode_used_bytes
+    type: GAUGE
+  - pattern: 'Hadoop<service=DataNode, name=FSDatasetState-[^>]+><>Remaining'
+    name: hdfs_datanode_remaining_bytes
+    type: GAUGE
+  - pattern: 'Hadoop<service=DataNode, name=FSDatasetState-[^>]+><>NumFailedVolumes'
+    name: hdfs_datanode_failed_volumes
+    type: GAUGE
+  - pattern: 'Hadoop<service=DataNode, name=DataNodeInfo><>XceiverCount'
+    name: hdfs_datanode_xceiver_count
+    type: GAUGE
+
+  # --- JVM (both daemons; distinguished by the job/role label) ---
+  - pattern: 'Hadoop<service=(NameNode|DataNode), name=JvmMetrics><>MemHeapUsedM'
+    name: hdfs_jvm_heap_used_mb
+    labels:
+      daemon: "$1"
+    type: GAUGE
+  - pattern: 'Hadoop<service=(NameNode|DataNode), name=JvmMetrics><>MemHeapMaxM'
+    name: hdfs_jvm_heap_max_mb
+    labels:
+      daemon: "$1"
+    type: GAUGE
+  - pattern: 'Hadoop<service=(NameNode|DataNode), name=JvmMetrics><>GcCount'
+    name: hdfs_jvm_gc_count_total
+    labels:
+      daemon: "$1"
+    type: COUNTER
+  - pattern: 'Hadoop<service=(NameNode|DataNode), name=JvmMetrics><>GcTimeMillis'
+    name: hdfs_jvm_gc_time_ms_total
+    labels:
+      daemon: "$1"
+    type: COUNTER

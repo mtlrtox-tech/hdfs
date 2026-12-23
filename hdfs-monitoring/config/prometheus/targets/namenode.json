@@ -1,0 +1,1 @@
+[{"labels":{"host":"namenode1","role":"namenode"},"targets":["namenode1.example.com:9101"]},{"labels":{"host":"namenode2","role":"namenode"},"targets":["namenode2.example.com:9101"]}]
