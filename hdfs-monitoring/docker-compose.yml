@@ -5,6 +5,11 @@
 # run HDFS itself; point config/prometheus/targets/*.json at your
 # NameNode/DataNode hosts.
 #
+# Alternative if you cannot restart daemons to install the javaagent:
+# the optional `polling` profile runs hdfs-exporter/, which polls the
+# NameNode /jmx endpoint and emits the same metric names (NameNode-only,
+# no per-DataNode metrics). Use one mode per NameNode, not both.
+#
 # Ports bind to localhost by default. Put a reverse proxy with TLS/auth
 # in front before exposing Grafana/Prometheus beyond a trusted network.
 
@@ -73,6 +78,30 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
+
+  # Optional NameNode polling exporter (see header). Start with:
+  #   docker compose --profile polling up -d
+  # then add "hdfs-exporter:9123" to
+  # config/prometheus/targets/polling.json (see README.md).
+  hdfs-exporter:
+    build: ./hdfs-exporter
+    image: hdfs-exporter:local
+    container_name: hdfs-exporter
+    restart: unless-stopped
+    profiles: ["polling"]
+    environment:
+      NAMENODE_JMX_URL: ${NAMENODE_JMX_URL:-http://host.docker.internal:9870/jmx}
+      EXPORTER_PORT: "9123"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:9123:9123"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:9123/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   # Optional host metrics for the machine running this stack.
   # Start with: docker compose --profile host up -d

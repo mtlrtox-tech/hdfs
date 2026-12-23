@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline validation for the HDFS monitoring draft.
+"""Offline validation for the HDFS monitoring stack.
 
 Parses all YAML/JSON and cross-checks that every hdfs_* metric used by
 alerts/dashboard is produced by the JMX exporter rules or a recording
@@ -41,6 +41,11 @@ produced = {r["name"] for r in jmx.get("rules", []) if "name" in r}
 alerts_text = (ROOT / "config/prometheus/alerts/hdfs.yml").read_text()
 produced |= set(re.findall(r"record:\s*(\S+)", alerts_text))
 
+# Polling-exporter-only metrics (hdfs_up drives HDFSNameNodeJmxUnreachable;
+# it intentionally does not exist in javaagent mode).
+polling_only = {"hdfs_up", "hdfs_exporter_scrape_duration_seconds"}
+produced |= polling_only
+
 # Metrics referenced by alerts + dashboard.
 dashboard_text = (ROOT / "config/grafana/dashboards/hdfs-overview.json").read_text()
 referenced = set(re.findall(r"\bhdfs[:_][a-z0-9_:]+\b", alerts_text + dashboard_text))
@@ -49,6 +54,14 @@ referenced = set(re.findall(r"\bhdfs[:_][a-z0-9_:]+\b", alerts_text + dashboard_
 missing = sorted(m for m in referenced if m not in produced)
 if missing:
     errors.append(f"metrics referenced but not produced by JMX/recording rules: {missing}")
+
+# The optional polling exporter must emit the same metric names as the
+# javaagent, or alerts/dashboard silently differ between the two modes.
+exporter_text = (ROOT / "hdfs-exporter/exporter.py").read_text()
+emitted = set(re.findall(r'"(hdfs_[a-z0-9_]+)"', exporter_text))
+extra = sorted(emitted - produced - polling_only)
+if extra:
+    errors.append(f"polling exporter emits metrics the JMX rules do not: {extra}")
 
 # Compose sanity: required services and no 'latest' tags.
 compose = parsed.get(ROOT / "docker-compose.yml") or {}

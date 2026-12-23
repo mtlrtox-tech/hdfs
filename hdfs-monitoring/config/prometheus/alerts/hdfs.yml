@@ -16,13 +16,22 @@ groups:
   - name: hdfs-availability
     rules:
       - alert: HDFSNameNodeDown
-        expr: up{job="hdfs-namenode"} == 0
+        expr: up{job=~"hdfs-namenode|hdfs-namenode-polling"} == 0
         for: 2m
         labels:
           severity: critical
         annotations:
           summary: "NameNode exporter unreachable on {{ $labels.instance }}"
           description: "Prometheus cannot scrape the JMX exporter on {{ $labels.instance }} for 2m. The NameNode may be down, or only the exporter/agent failed — check both."
+
+      - alert: HDFSNameNodeJmxUnreachable
+        expr: hdfs_up{component="namenode"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "NameNode JMX unreachable via polling exporter"
+          description: "The polling exporter cannot reach the NameNode /jmx endpoint for 1m. Check the NameNode process and NAMENODE_JMX_URL. (Polling mode only; javaagent mode uses HDFSNameNodeDown.)"
 
       - alert: HDFSDataNodeDown
         expr: up{job="hdfs-datanode"} == 0
@@ -55,7 +64,7 @@ groups:
     rules:
       - alert: HDFSMissingBlocks
         expr: max(hdfs_namenode_missing_blocks) > 0
-        for: 5m
+        for: 2m
         labels:
           severity: critical
         annotations:
@@ -105,7 +114,7 @@ groups:
 
       - alert: HDFSCapacityCritical
         expr: hdfs:capacity_used_ratio > 0.92
-        for: 15m
+        for: 5m
         labels:
           severity: critical
         annotations:
@@ -116,7 +125,7 @@ groups:
     rules:
       - alert: HDFSNameNodeRpcQueueHigh
         # TODO(sign-off): compare with dfs.namenode.handler.count.
-        expr: max(hdfs_rpc_call_queue_length{job="hdfs-namenode"}) > 100
+        expr: max(hdfs_rpc_call_queue_length{job=~"hdfs-namenode|hdfs-namenode-polling"}) > 100
         for: 10m
         labels:
           severity: warning
@@ -133,3 +142,27 @@ groups:
         annotations:
           summary: "JVM heap over 90% on {{ $labels.instance }} ({{ $labels.role }})"
           description: "Sustained heap pressure risks long GC pauses / OOM. For the NameNode, check file/block counts before just raising -Xmx."
+
+      - alert: HDFSNameNodeRpcLatencyHigh
+        expr: max(hdfs_rpc_processing_time_avg_ms{job=~"hdfs-namenode|hdfs-namenode-polling"}) > 500
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "NameNode average RPC processing time is {{ $value }}ms"
+          description: "Average RPC processing time above 500ms for 10m. Check NameNode GC/heap, disk, and hot clients; queue length alone can look fine while each call is slow."
+
+  - name: host
+    rules:
+      # Only fires when node-exporter metrics exist (profile `host` here,
+      # or node_exporter on DataNode hosts scraped by the `node` job).
+      - alert: HostDiskSpaceLow
+        expr: |
+          node_filesystem_avail_bytes{mountpoint="/", fstype!~"tmpfs|overlay"} /
+          node_filesystem_size_bytes{mountpoint="/", fstype!~"tmpfs|overlay"} < 0.15
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Host disk on {{ $labels.instance }} below 15% free"
+          description: "Root filesystem is filling up; on a DataNode this also shrinks usable HDFS capacity."

@@ -71,6 +71,11 @@ rules:
     labels:
       daemon: "$1"
     type: GAUGE
+  - pattern: 'Hadoop<service=(NameNode|DataNode), name=RpcActivityForPort\d+><>NumOpenConnections'
+    name: hdfs_rpc_open_connections
+    labels:
+      daemon: "$1"
+    type: GAUGE
   - pattern: 'Hadoop<service=(NameNode|DataNode), name=RpcActivityForPort\d+><>RpcQueueTimeAvgTime'
     name: hdfs_rpc_queue_time_avg_ms
     labels:

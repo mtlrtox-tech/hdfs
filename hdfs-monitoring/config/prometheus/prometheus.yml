@@ -30,6 +30,16 @@ scrape_configs:
       - files: ["/etc/prometheus/targets/namenode.json"]
         refresh_interval: 30s
 
+  # Optional polling-exporter mode (docker compose --profile polling):
+  # add "hdfs-exporter:9123" to targets/polling.json to enable. Empty by
+  # default, so no target exists (and nothing alerts) until you opt in.
+  # Use instead of the javaagent target for a NameNode, not in addition.
+  - job_name: hdfs-namenode-polling
+    metrics_path: /metrics
+    file_sd_configs:
+      - files: ["/etc/prometheus/targets/polling.json"]
+        refresh_interval: 30s
+
   - job_name: hdfs-datanode
     metrics_path: /metrics
     file_sd_configs:

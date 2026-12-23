@@ -426,7 +426,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max(hdfs_rpc_call_queue_length{job=\"hdfs-namenode\"})",
+          "expr": "max(hdfs_rpc_call_queue_length{job=~\"hdfs-namenode|hdfs-namenode-polling\"})",
           "refId": "A",
           "legendFormat": "call queue"
         },
@@ -435,7 +435,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max(hdfs_rpc_queue_time_avg_ms{job=\"hdfs-namenode\"})",
+          "expr": "max(hdfs_rpc_queue_time_avg_ms{job=~\"hdfs-namenode|hdfs-namenode-polling\"})",
           "refId": "B",
           "legendFormat": "queue time avg (ms)"
         },
@@ -444,7 +444,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max(hdfs_rpc_processing_time_avg_ms{job=\"hdfs-namenode\"})",
+          "expr": "max(hdfs_rpc_processing_time_avg_ms{job=~\"hdfs-namenode|hdfs-namenode-polling\"})",
           "refId": "C",
           "legendFormat": "processing time avg (ms)"
         }
